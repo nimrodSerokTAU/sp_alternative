@@ -43,17 +43,26 @@ class RootedTree:
         new_root, all_nodes = create_root(all_nodes, rooting_point)
         return cls(root=new_root, all_nodes=all_nodes, keys=keys)
 
-    def calc_clustal_w(self):
-        nodes_to_recalc: list[Node] = [self.root]
-        while len(nodes_to_recalc) > 0:
-            node = nodes_to_recalc.pop(0)
-            fill_nodes_w(node, nodes_to_recalc)
+    def refresh_keys(self, node: Node = None):
+        # After re-rooting, nodes whose orientation flipped keep their old keys; recompute bottom-up.
+        node = node or self.root
+        for child in node.children:
+            self.refresh_keys(child)
+        node.update_data_from_children()
+
+    def calc_clustal_w(self, node: Node, parent_w: float, res: dict[str, float]):
+        # ClustalW: each branch length is shared equally among the leaves below it.
+        if len(node.children) == 0:
+            res[list(node.keys)[0]] = parent_w + node.branch_length
+        else:
+            w = parent_w + node.branch_length / len(node.keys)
+            for child in node.children:
+                self.calc_clustal_w(child, w, res)
 
     def calc_seq_w(self):
-        self.calc_clustal_w()
-        for node in self.all_nodes:
-            if len(node.children) == 0:
-                self.seq_weight_dict[list(node.keys)[0]] = node.weight
+        self.refresh_keys()
+        self.seq_weight_dict = {}
+        self.calc_clustal_w(self.root, 0, self.seq_weight_dict)
 
     def get_newick_str(self) -> str:
         res = to_newick(self.root)
@@ -95,30 +104,6 @@ def calc_min_differential_sum(unrooted: UnrootedTree, all_nodes: list[Node]) -> 
         res = [calc_potential_root_on_branch(sorted(all_branches.values(), key=lambda x: x['delta'], reverse=True)[0],
                                              min_bl)]
     return res
-
-
-def recalc_tree_down(node: Node, father: Node, broke_id: int, nodes_to_recalc: list[dict], all_nodes: list[Node]):
-    node.set_rank_from_root(father.rank_from_root + 1)
-    if father in node.children:
-        node.branch_length = father.branch_length
-    adj = node.get_adj()
-    children = [all_nodes[n['node'].id] for n in adj if (father is None or n['node'].id != father.id) and n['node'].id != broke_id]
-    if len(children):
-        if len(children) == 1:
-            stop = True
-        node.update_children_only(children)
-        nodes_to_recalc.append({'node': children[0], 'father': node, 'broke': broke_id})
-        nodes_to_recalc.append({'node': children[1], 'father': node, 'broke': broke_id})
-    node.father = father
-
-
-def fill_nodes_w(node: Node, nodes_to_recalc: list[Node]):
-    node.set_w_from_root((node.father.w_from_root.copy() if node.father is not None else []) + [node.branch_length])
-    if len(node.children):
-        nodes_to_recalc.append(node.children[0])
-        nodes_to_recalc.append(node.children[1])
-    else:
-        node.set_weight_from_root()
 
 
 def sum_bl_up_to_node_id(origin: Node, dest_id: int) -> float:

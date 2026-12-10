@@ -1,6 +1,8 @@
 import os
 from pathlib import Path
 
+import pytest
+
 from classes.config import Configuration
 from classes.dist_labels_stats import DistanceLabelsStats
 from classes.entropy_stats import EntropyStats
@@ -877,10 +879,10 @@ def test_mid_point_rooting_case_b():
            'bl_d': tree.all_nodes[3].branch_length, 'bl_e': tree.all_nodes[4].branch_length,
            'bl_a_c': tree.all_nodes[5].branch_length,
            'bl_b_e': tree.all_nodes[7].branch_length, 'bl_b_e_d': round(tree.all_nodes[6].branch_length, 1)}
-    tree.calc_clustal_w()
-    res['a_w'] = tree.all_nodes[0].weight
-    res['c_w'] = tree.all_nodes[2].weight
-    res['e_w'] = round(tree.all_nodes[4].weight, 3)
+    tree.calc_seq_w()
+    res['a_w'] = tree.seq_weight_dict['a']
+    res['c_w'] = tree.seq_weight_dict['c']
+    res['e_w'] = round(tree.seq_weight_dict['e'], 3)
     assert res == {'bl_b_e_d': 0.2, 'bl_a': 0.2, 'bl_a_c': 0.4, 'bl_b': 0.1, 'bl_b_e': 0.0, 'bl_c': 0.15, 'bl_d': 0.25,
                    'bl_e': 0.05, 'lp_length': 1.2, 'a_w': 0.4, 'c_w': 0.35, 'e_w': 0.267}
 
@@ -909,14 +911,26 @@ def test_differential_sum_rooting():
            'bl_d': tree.all_nodes[3].branch_length, 'bl_e': tree.all_nodes[4].branch_length,
            'bl_a_c': round(tree.all_nodes[5].branch_length, 3),
            'bl_b_e': tree.all_nodes[7].branch_length, 'bl_b_e_d': round(tree.all_nodes[6].branch_length, 1)}
-    tree.calc_clustal_w()
-    res['a_w'] = round(tree.all_nodes[0].weight, 3)
-    res['c_w'] = round(tree.all_nodes[2].weight, 3)
-    res['e_w'] = round(tree.all_nodes[4].weight, 3)
+    tree.calc_seq_w()
+    res['a_w'] = round(tree.seq_weight_dict['a'], 3)
+    res['c_w'] = round(tree.seq_weight_dict['c'], 3)
+    res['e_w'] = round(tree.seq_weight_dict['e'], 3)
     assert res == {'bl_b_e_d': 0.1, 'bl_a': 0.2, 'bl_a_c': 0.475, 'bl_b': 0.1, 'bl_b_e': 0, 'bl_c': 0.15,
                    'bl_d': 0.25,
                    'bl_e': 0.05, 'lp_length': 1.2, 'tree_a_keys': ['a', 'c'], 'tree_a_length': 0.475,
-                   'a_w': 0.438, 'c_w': 0.387, 'e_w': 0.242}
+                   'a_w': 0.438, 'c_w': 0.388, 'e_w': 0.242}
+
+
+def test_clustal_w_unbalanced_tree():
+    # Each branch length is divided by the number of leaves below it (ClustalW).
+    unrooted = UnrootedTree.create_from_newick_str(
+        '((a:0.1,b:0.2):0.3,(c:0.4,(d:0.05,(e:0.6,f:0.2):0.1):0.2):0.5,g:0.9);')
+    tree = RootedTree.root_tree(unrooted, RootingMethods.LONGEST_PATH_MID)
+    tree.calc_seq_w()
+    expected = {'a': 0.1 + 0.3 / 2 + 0.25 / 3, 'b': 0.2 + 0.3 / 2 + 0.25 / 3, 'g': 0.9 + 0.25 / 3,
+                'c': 0.4 + 0.25 / 4, 'd': 0.05 + 0.2 / 3 + 0.25 / 4,
+                'e': 0.6 + 0.1 / 2 + 0.2 / 3 + 0.25 / 4, 'f': 0.2 + 0.1 / 2 + 0.2 / 3 + 0.25 / 4}
+    assert tree.seq_weight_dict == pytest.approx(expected)
 
 
 def test_differential_sum_rooting_case_of_no_solution():
@@ -938,10 +952,10 @@ def test_differential_sum_rooting_case_of_no_solution():
            'bl_d': tree.all_nodes[3].branch_length, 'bl_e': tree.all_nodes[4].branch_length,
            'bl_a_c': round(tree.all_nodes[5].branch_length, 3),
            'bl_b_e': tree.all_nodes[7].branch_length, 'bl_b_e_d': round(tree.all_nodes[6].branch_length, 3)}
-    tree.calc_clustal_w()
-    res['a_w'] = round(tree.all_nodes[0].weight, 3)
-    res['c_w'] = round(tree.all_nodes[2].weight, 3)
-    res['e_w'] = round(tree.all_nodes[4].weight, 3)
+    tree.calc_seq_w()
+    res['a_w'] = round(tree.seq_weight_dict['a'], 3)
+    res['c_w'] = round(tree.seq_weight_dict['c'], 3)
+    res['e_w'] = round(tree.seq_weight_dict['e'], 3)
     assert res == {'bl_b_e_d': 0.01, 'bl_a': 0.6, 'bl_a_c': 0.29, 'bl_b': 0.7, 'bl_b_e': 0, 'bl_c': 0.2, 'bl_d': 0.9,
                    'bl_e': 0.2, 'lp_length': 1.8, 'tree_a_keys': ['a', 'c'], 'tree_a_length': 0.29,
                    'a_w': 0.745, 'c_w': 0.345, 'e_w': 0.253}
