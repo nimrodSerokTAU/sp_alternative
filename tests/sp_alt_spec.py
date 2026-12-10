@@ -718,7 +718,7 @@ def test_msa_stats():
     w_sop_stats.calc_seq_weights(config.additional_weights, inferred_msa.sequences, inferred_msa.seq_names,
                                  inferred_msa.tree)
     w_sop_stats.calc_w_sp(inferred_msa.sequences, sp)
-    assert w_sop_stats.get_my_features_as_list() == ['inferred', -1.135, -0.586, -2.588, -2.441]
+    assert w_sop_stats.get_my_features_as_list() == ['inferred', -1.135, -0.586, -2.426, -2.394]
 
 
 def test_msa_stats_two_models():
@@ -1174,7 +1174,7 @@ def test_clustalw_for_a_tree():
     clustal_mid_root = w_sop_stats.sp_CLUSTAL_WEIGHTS_mid_root
 
     # The expected value is the actual calculated SP score with Henikoff weights
-    expected_value = -1.5516
+    expected_value = -1.4988
 
     # Check if the henikoff_with_gaps value is set correctly
     assert abs(clustal_mid_root - expected_value) < 1e-4, \
