@@ -1,6 +1,8 @@
 import os
 from pathlib import Path
 
+import pytest
+
 from classes.config import Configuration
 from classes.dist_labels_stats import DistanceLabelsStats
 from classes.entropy_stats import EntropyStats
@@ -716,7 +718,7 @@ def test_msa_stats():
     w_sop_stats.calc_seq_weights(config.additional_weights, inferred_msa.sequences, inferred_msa.seq_names,
                                  inferred_msa.tree)
     w_sop_stats.calc_w_sp(inferred_msa.sequences, sp)
-    assert w_sop_stats.get_my_features_as_list() == ['inferred', -1.135, -0.586, -2.588, -2.441]
+    assert w_sop_stats.get_my_features_as_list() == ['inferred', -1.105, -0.846, -2.426, -2.394]
 
 
 def test_msa_stats_two_models():
@@ -817,23 +819,54 @@ def test_henikoff_w():
     msa.sequences = aln
     w_sop = WSopStats(msa.dataset_name, msa.get_taxa_num(), msa.get_msa_len())
     seq_weights_with_gap, seq_weights_no_gap = w_sop.compute_seq_w_henikoff_vars(msa.sequences)
-    res = {'seq_weights_with_gap': seq_weights_with_gap, 'seq_weights_no_gap': seq_weights_no_gap}
-    assert res == {
-        'seq_weights_no_gap': [
-            0.15454545454545454,
-            0.22272727272727275,
-            0.10909090909090909,
-            0.24545454545454548,
-            0.2681818181818182,
-        ],
-        'seq_weights_with_gap': [
-            0.15714285714285717,
-            0.21071428571428572,
-            0.15714285714285717,
-            0.2642857142857143,
-            0.21071428571428572,
-        ],
-    }
+    # raw sums of 1/(r*s) over the columns, normalized to sum to 1
+    expected_w_with_gap = [0.95 / 6, 1.325 / 6, 0.95 / 6, 1.45 / 6, 1.325 / 6]
+    assert seq_weights_with_gap == pytest.approx(expected_w_with_gap)
+
+    # without gaps: each raw sum is divided by the sequence's residue count, then normalized
+    expected_w_no_gap = [0.95 / 5 / 1.1825, 1.325 / 5 / 1.1825, 0.7 / 4 / 1.1825, 1.45 / 5 / 1.1825,
+                         1.575 / 6 / 1.1825]
+    assert seq_weights_no_gap == pytest.approx(expected_w_no_gap)
+
+
+def test_henikoff_no_gaps():  # same case as w_sp test_henikoff_case_a
+    seqs = ['GYVGS', 'GFDGF', 'GYDGF', 'GYQGG']
+    w_sop = WSopStats('test', len(seqs), len(seqs[0]))
+    seq_weights_with_gap, seq_weights_no_gap = w_sop.compute_seq_w_henikoff_vars(seqs)
+    expected = [4 / 15, 4 / 15, 3 / 15, 4 / 15]
+    assert seq_weights_with_gap == pytest.approx(expected)
+    assert seq_weights_no_gap == pytest.approx(expected)
+
+
+def test_henikoff_with_gaps():  # same case as w_sp test_henikoff_case_b
+    seqs = ['GYVG-', '-FDG-', '-YDGF', '-YQGG']
+    w_sop = WSopStats('test', len(seqs), len(seqs[0]))
+    seq_weights_with_gap, seq_weights_no_gap = w_sop.compute_seq_w_henikoff_vars(seqs)
+    assert seq_weights_with_gap == pytest.approx([17 / 60, 15 / 60, 13 / 60, 15 / 60])
+    raw_no_gap = [7 / 16, 11 / 36, 13 / 48, 5 / 16]  # (sum of 1/(r*s)) / residues count
+    assert seq_weights_no_gap == pytest.approx([w / sum(raw_no_gap) for w in raw_no_gap])
+
+
+def test_henikoff_with_gap_matches_hh94():
+    # Reference: HH94weights from the de Maio code, where the gap counts as a character.
+    seqs = ['AT-CGC-GGT', 'ACATG-T-GA', 'AT-CG--GGT', 'ATC-GA-GGA', 'TTATGCTGGA']
+    hh94 = [0.0] * len(seqs)
+    for k in range(len(seqs[0])):
+        column = [s[k] for s in seqs]
+        for i, c in enumerate(column):
+            hh94[i] += 1 / (len(set(column)) * column.count(c))
+    w_sop = WSopStats('test', len(seqs), len(seqs[0]))
+    seq_weights_with_gap, _ = w_sop.compute_seq_w_henikoff_vars(seqs)
+    assert seq_weights_with_gap == pytest.approx([w / sum(hh94) for w in hh94])
+
+
+def test_henikoff_all_gap_sequence():
+    seqs = ['ACD', '---', 'ACE']
+    w_sop = WSopStats('test', len(seqs), len(seqs[0]))
+    seq_weights_with_gap, seq_weights_no_gap = w_sop.compute_seq_w_henikoff_vars(seqs)
+    assert seq_weights_no_gap[1] == 0
+    assert sum(seq_weights_no_gap) == pytest.approx(1)
+    assert sum(seq_weights_with_gap) == pytest.approx(1)
 
 
 def test_mid_point_rooting_case_a():
@@ -877,10 +910,10 @@ def test_mid_point_rooting_case_b():
            'bl_d': tree.all_nodes[3].branch_length, 'bl_e': tree.all_nodes[4].branch_length,
            'bl_a_c': tree.all_nodes[5].branch_length,
            'bl_b_e': tree.all_nodes[7].branch_length, 'bl_b_e_d': round(tree.all_nodes[6].branch_length, 1)}
-    tree.calc_clustal_w()
-    res['a_w'] = tree.all_nodes[0].weight
-    res['c_w'] = tree.all_nodes[2].weight
-    res['e_w'] = round(tree.all_nodes[4].weight, 3)
+    tree.calc_seq_w()
+    res['a_w'] = tree.seq_weight_dict['a']
+    res['c_w'] = tree.seq_weight_dict['c']
+    res['e_w'] = round(tree.seq_weight_dict['e'], 3)
     assert res == {'bl_b_e_d': 0.2, 'bl_a': 0.2, 'bl_a_c': 0.4, 'bl_b': 0.1, 'bl_b_e': 0.0, 'bl_c': 0.15, 'bl_d': 0.25,
                    'bl_e': 0.05, 'lp_length': 1.2, 'a_w': 0.4, 'c_w': 0.35, 'e_w': 0.267}
 
@@ -909,14 +942,26 @@ def test_differential_sum_rooting():
            'bl_d': tree.all_nodes[3].branch_length, 'bl_e': tree.all_nodes[4].branch_length,
            'bl_a_c': round(tree.all_nodes[5].branch_length, 3),
            'bl_b_e': tree.all_nodes[7].branch_length, 'bl_b_e_d': round(tree.all_nodes[6].branch_length, 1)}
-    tree.calc_clustal_w()
-    res['a_w'] = round(tree.all_nodes[0].weight, 3)
-    res['c_w'] = round(tree.all_nodes[2].weight, 3)
-    res['e_w'] = round(tree.all_nodes[4].weight, 3)
+    tree.calc_seq_w()
+    res['a_w'] = round(tree.seq_weight_dict['a'], 3)
+    res['c_w'] = round(tree.seq_weight_dict['c'], 3)
+    res['e_w'] = round(tree.seq_weight_dict['e'], 3)
     assert res == {'bl_b_e_d': 0.1, 'bl_a': 0.2, 'bl_a_c': 0.475, 'bl_b': 0.1, 'bl_b_e': 0, 'bl_c': 0.15,
                    'bl_d': 0.25,
                    'bl_e': 0.05, 'lp_length': 1.2, 'tree_a_keys': ['a', 'c'], 'tree_a_length': 0.475,
-                   'a_w': 0.438, 'c_w': 0.387, 'e_w': 0.242}
+                   'a_w': 0.438, 'c_w': 0.388, 'e_w': 0.242}
+
+
+def test_clustal_w_unbalanced_tree():
+    # Each branch length is divided by the number of leaves below it (ClustalW).
+    unrooted = UnrootedTree.create_from_newick_str(
+        '((a:0.1,b:0.2):0.3,(c:0.4,(d:0.05,(e:0.6,f:0.2):0.1):0.2):0.5,g:0.9);')
+    tree = RootedTree.root_tree(unrooted, RootingMethods.LONGEST_PATH_MID)
+    tree.calc_seq_w()
+    expected = {'a': 0.1 + 0.3 / 2 + 0.25 / 3, 'b': 0.2 + 0.3 / 2 + 0.25 / 3, 'g': 0.9 + 0.25 / 3,
+                'c': 0.4 + 0.25 / 4, 'd': 0.05 + 0.2 / 3 + 0.25 / 4,
+                'e': 0.6 + 0.1 / 2 + 0.2 / 3 + 0.25 / 4, 'f': 0.2 + 0.1 / 2 + 0.2 / 3 + 0.25 / 4}
+    assert tree.seq_weight_dict == pytest.approx(expected)
 
 
 def test_differential_sum_rooting_case_of_no_solution():
@@ -938,10 +983,10 @@ def test_differential_sum_rooting_case_of_no_solution():
            'bl_d': tree.all_nodes[3].branch_length, 'bl_e': tree.all_nodes[4].branch_length,
            'bl_a_c': round(tree.all_nodes[5].branch_length, 3),
            'bl_b_e': tree.all_nodes[7].branch_length, 'bl_b_e_d': round(tree.all_nodes[6].branch_length, 3)}
-    tree.calc_clustal_w()
-    res['a_w'] = round(tree.all_nodes[0].weight, 3)
-    res['c_w'] = round(tree.all_nodes[2].weight, 3)
-    res['e_w'] = round(tree.all_nodes[4].weight, 3)
+    tree.calc_seq_w()
+    res['a_w'] = round(tree.seq_weight_dict['a'], 3)
+    res['c_w'] = round(tree.seq_weight_dict['c'], 3)
+    res['e_w'] = round(tree.seq_weight_dict['e'], 3)
     assert res == {'bl_b_e_d': 0.01, 'bl_a': 0.6, 'bl_a_c': 0.29, 'bl_b': 0.7, 'bl_b_e': 0, 'bl_c': 0.2, 'bl_d': 0.9,
                    'bl_e': 0.2, 'lp_length': 1.8, 'tree_a_keys': ['a', 'c'], 'tree_a_length': 0.29,
                    'a_w': 0.745, 'c_w': 0.345, 'e_w': 0.253}
@@ -1120,10 +1165,10 @@ def test_henikoff_with_gaps_value():
     henikoff_with_gaps = w_sop_stats.sp_HENIKOFF_with_gaps
 
     # The expected value is the actual calculated SP score with Henikoff weights
-    expected_value = -1.682110969387752
+    expected_value = -1.5949
 
     # Check if the henikoff_with_gaps value is set correctly
-    assert abs(henikoff_with_gaps - expected_value) < 1e-10, \
+    assert abs(henikoff_with_gaps - expected_value) < 1e-4, \
         f"Expected henikoff_with_gaps to be {expected_value}, but got {henikoff_with_gaps}"
 
 
@@ -1160,7 +1205,7 @@ def test_clustalw_for_a_tree():
     clustal_mid_root = w_sop_stats.sp_CLUSTAL_WEIGHTS_mid_root
 
     # The expected value is the actual calculated SP score with Henikoff weights
-    expected_value = -1.5516
+    expected_value = -1.4988
 
     # Check if the henikoff_with_gaps value is set correctly
     assert abs(clustal_mid_root - expected_value) < 1e-4, \

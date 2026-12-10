@@ -33,6 +33,11 @@ class WSopStats(BasicStats):
         self.rooted_trees = {}
 
     def compute_seq_w_henikoff_vars(self, sequences: list[str]) -> tuple[list[float], list[float]]:
+        """Henikoff & Henikoff (1994) position-based weights: each column adds 1 / (r * s) to a sequence,
+        where r is the number of distinct characters in the column and s is how many sequences share its character.
+        with_gap: the gap is treated as one more character.
+        no_gap: gap positions add nothing, r excludes the gap, and each sum is divided by the sequence's residue count.
+        Both lists are normalized to sum to 1."""
         seq_weights_with_gap: list[float] = [0] * self.taxa_num
         seq_weights_no_gap: list[float] = [0] * self.taxa_num
         for k in range(self.msa_length):
@@ -42,12 +47,18 @@ class WSopStats(BasicStats):
                 if not char in seq_dict:
                     seq_dict[char] = []
                 seq_dict[char].append(i)
-            for cluster_key in seq_dict.keys():
-                w: float = 1 / len(seq_dict[cluster_key])
-                for seq_inx in seq_dict[cluster_key]:
-                    seq_weights_with_gap[seq_inx] += w
+            chars_count_with_gap = len(seq_dict)
+            chars_count_without_gap = chars_count_with_gap - 1 if '-' in seq_dict else chars_count_with_gap
+            for cluster_key, seq_indices in seq_dict.items():
+                w: float = 1 / len(seq_indices)
+                for seq_inx in seq_indices:
+                    seq_weights_with_gap[seq_inx] += w / chars_count_with_gap
                     if cluster_key != '-':
-                        seq_weights_no_gap[seq_inx] += w
+                        seq_weights_no_gap[seq_inx] += w / chars_count_without_gap
+        for i, seq in enumerate(sequences):
+            residues_count = len(seq.replace('-', ''))
+            if residues_count > 0:  # an all-gap sequence keeps a weight of 0
+                seq_weights_no_gap[i] /= residues_count
         seq_weights_with_gap_sum: float = sum(seq_weights_with_gap)
         seq_weights_no_gap_sum: float = sum(seq_weights_no_gap)
         for seq_inx in range(self.taxa_num):
