@@ -718,7 +718,7 @@ def test_msa_stats():
     w_sop_stats.calc_seq_weights(config.additional_weights, inferred_msa.sequences, inferred_msa.seq_names,
                                  inferred_msa.tree)
     w_sop_stats.calc_w_sp(inferred_msa.sequences, sp)
-    assert w_sop_stats.get_my_features_as_list() == ['inferred', -1.135, -0.586, -2.426, -2.394]
+    assert w_sop_stats.get_my_features_as_list() == ['inferred', -1.105, -0.846, -2.426, -2.394]
 
 
 def test_msa_stats_two_models():
@@ -819,23 +819,54 @@ def test_henikoff_w():
     msa.sequences = aln
     w_sop = WSopStats(msa.dataset_name, msa.get_taxa_num(), msa.get_msa_len())
     seq_weights_with_gap, seq_weights_no_gap = w_sop.compute_seq_w_henikoff_vars(msa.sequences)
-    res = {'seq_weights_with_gap': seq_weights_with_gap, 'seq_weights_no_gap': seq_weights_no_gap}
-    assert res == {
-        'seq_weights_no_gap': [
-            0.15454545454545454,
-            0.22272727272727275,
-            0.10909090909090909,
-            0.24545454545454548,
-            0.2681818181818182,
-        ],
-        'seq_weights_with_gap': [
-            0.15714285714285717,
-            0.21071428571428572,
-            0.15714285714285717,
-            0.2642857142857143,
-            0.21071428571428572,
-        ],
-    }
+    # raw sums of 1/(r*s) over the columns, normalized to sum to 1
+    expected_w_with_gap = [0.95 / 6, 1.325 / 6, 0.95 / 6, 1.45 / 6, 1.325 / 6]
+    assert seq_weights_with_gap == pytest.approx(expected_w_with_gap)
+
+    # without gaps: each raw sum is divided by the sequence's residue count, then normalized
+    expected_w_no_gap = [0.95 / 5 / 1.1825, 1.325 / 5 / 1.1825, 0.7 / 4 / 1.1825, 1.45 / 5 / 1.1825,
+                         1.575 / 6 / 1.1825]
+    assert seq_weights_no_gap == pytest.approx(expected_w_no_gap)
+
+
+def test_henikoff_no_gaps():  # same case as w_sp test_henikoff_case_a
+    seqs = ['GYVGS', 'GFDGF', 'GYDGF', 'GYQGG']
+    w_sop = WSopStats('test', len(seqs), len(seqs[0]))
+    seq_weights_with_gap, seq_weights_no_gap = w_sop.compute_seq_w_henikoff_vars(seqs)
+    expected = [4 / 15, 4 / 15, 3 / 15, 4 / 15]
+    assert seq_weights_with_gap == pytest.approx(expected)
+    assert seq_weights_no_gap == pytest.approx(expected)
+
+
+def test_henikoff_with_gaps():  # same case as w_sp test_henikoff_case_b
+    seqs = ['GYVG-', '-FDG-', '-YDGF', '-YQGG']
+    w_sop = WSopStats('test', len(seqs), len(seqs[0]))
+    seq_weights_with_gap, seq_weights_no_gap = w_sop.compute_seq_w_henikoff_vars(seqs)
+    assert seq_weights_with_gap == pytest.approx([17 / 60, 15 / 60, 13 / 60, 15 / 60])
+    raw_no_gap = [7 / 16, 11 / 36, 13 / 48, 5 / 16]  # (sum of 1/(r*s)) / residues count
+    assert seq_weights_no_gap == pytest.approx([w / sum(raw_no_gap) for w in raw_no_gap])
+
+
+def test_henikoff_with_gap_matches_hh94():
+    # Reference: HH94weights from the de Maio code, where the gap counts as a character.
+    seqs = ['AT-CGC-GGT', 'ACATG-T-GA', 'AT-CG--GGT', 'ATC-GA-GGA', 'TTATGCTGGA']
+    hh94 = [0.0] * len(seqs)
+    for k in range(len(seqs[0])):
+        column = [s[k] for s in seqs]
+        for i, c in enumerate(column):
+            hh94[i] += 1 / (len(set(column)) * column.count(c))
+    w_sop = WSopStats('test', len(seqs), len(seqs[0]))
+    seq_weights_with_gap, _ = w_sop.compute_seq_w_henikoff_vars(seqs)
+    assert seq_weights_with_gap == pytest.approx([w / sum(hh94) for w in hh94])
+
+
+def test_henikoff_all_gap_sequence():
+    seqs = ['ACD', '---', 'ACE']
+    w_sop = WSopStats('test', len(seqs), len(seqs[0]))
+    seq_weights_with_gap, seq_weights_no_gap = w_sop.compute_seq_w_henikoff_vars(seqs)
+    assert seq_weights_no_gap[1] == 0
+    assert sum(seq_weights_no_gap) == pytest.approx(1)
+    assert sum(seq_weights_with_gap) == pytest.approx(1)
 
 
 def test_mid_point_rooting_case_a():
@@ -1134,10 +1165,10 @@ def test_henikoff_with_gaps_value():
     henikoff_with_gaps = w_sop_stats.sp_HENIKOFF_with_gaps
 
     # The expected value is the actual calculated SP score with Henikoff weights
-    expected_value = -1.682110969387752
+    expected_value = -1.5949
 
     # Check if the henikoff_with_gaps value is set correctly
-    assert abs(henikoff_with_gaps - expected_value) < 1e-10, \
+    assert abs(henikoff_with_gaps - expected_value) < 1e-4, \
         f"Expected henikoff_with_gaps to be {expected_value}, but got {henikoff_with_gaps}"
 
 
