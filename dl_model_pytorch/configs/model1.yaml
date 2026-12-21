@@ -1,0 +1,37 @@
+# model1: globally standardised features, raw labels, shuffled batches, plain MSE.
+# Hyperparameters are a starting point; tune with scripts/tune.py.
+
+data:
+  features_file: ""
+  true_score_name: dseq_from_true
+  test_size: 0.2
+  random_state: 12345
+  val_size: 0.2
+  empirical: false
+
+features:
+  include: null
+  exclude: []
+  scaler_features: standard
+  scaler_labels: standard
+
+model:
+  hidden_units: [128, 64, 16]
+  dropout: 0.2
+
+train:
+  epochs: 50
+  batch_size: 32
+  learning_rate: 0.0001
+  l1: 1.0e-5
+  l2: 1.0e-5
+  loss_fn: mse
+  batch_generation: random
+  seed: 42
+
+output:
+  out_dir: dl_model_pytorch/out
+  run_id: model1
+
+shap:
+  enabled: false

@@ -1,3 +1,7 @@
 .idea
 .venv
 alt_out/*
+# Claude Code files: never commit
+CLAUDE.md
+CLAUDE.local.md
+.claude/

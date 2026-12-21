@@ -1,0 +1,82 @@
+# model2: per-MSA rank-scaled features and labels, per-MSA batches, MSE + top-k loss.
+# Paths are relative to the directory you run from (the repository root in the README examples).
+
+data:
+  features_file: ""                 # or pass --features-file
+  true_score_name: dseq_from_true
+  test_size: 0.2
+  random_state: 12345               # fixes the train/test split of MSA groups
+  val_size: 0.2
+  val_random_state: 42
+  train_fraction: 1.0
+  aligners: null                    # e.g. [mafft] for an aligner-specific model
+  deduplicated: false
+  empirical: false                  # true for empirical datasets (no taxa balancing)
+  min_rows_per_code_after_dedup: 1
+  number_of_msas_threshold_simulated: 1
+  number_of_msas_threshold_empirical: 1
+
+features:
+  include: null                     # null = all numeric columns except ids/labels; or a list; or "small"
+  exclude: []                       # columns to leave out
+  remove_correlated: false
+  corr_threshold: 0.9
+  scaler_features: rank
+  scaler_labels: rank
+  label_rank_by: msa                # msa | msa_aligner (rank labels within each aligner of a group)
+
+model:
+  hidden_units: [190, 180, 256]     # zeros are skipped
+  dropout: 0.32
+  norm: batch                       # batch | layer | none  (use layer with train.per_aligner: true)
+
+train:
+  epochs: 50
+  batch_size: 64
+  learning_rate: 0.0022
+  l1: 2.83e-5
+  l2: 4.16e-7
+  loss_fn: custom_mse
+  top_k: 8
+  mse_weight: 1.0
+  ranking_weight: 0.28
+  batch_generation: per_msa
+  repeats: 1
+  mixed_portion: 0.0
+  per_aligner: false
+  only_intra_msa: true
+  early_stopping_patience: 5
+  lr_patience: 3
+  lr_factor: 0.5
+  min_lr: 1.0e-6
+  track_val_ranking: true
+  seed: 42
+  device: cpu
+
+output:
+  out_dir: dl_model_pytorch/out
+  run_id: model2
+  verbose: true
+  save_model: true
+  save_predictions: true
+  save_plots: true
+  save_scaled_csv: false
+  save_features_csv: false
+  save_test_features: true
+
+shap:
+  enabled: true
+  sample_n: 1500
+  background_n: 100
+  method: permutation               # or gradient (faster)
+  max_display: 40
+
+optuna:
+  n_trials: 50
+  n_jobs: 1
+  study_mode: minimize_val_loss
+  seed: 42
+  tune_architecture: true
+  tune_loss: true
+  epochs: null                      # epochs per trial (null = train.epochs)
+  evaluate_base: true               # also score this file's own parameters -> baseline.json
