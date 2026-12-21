@@ -52,7 +52,8 @@ def _topk_ranking_hinge(y_true: tf.Tensor, y_pred: tf.Tensor, top_k: int, margin
 def _ranknet_pairwise(y_true: tf.Tensor, y_pred: tf.Tensor, margin: float, eps: float) -> tf.Tensor:
     """
     S=1 where (y_true_i < y_true_j) => i should rank higher (smaller true is better)
-    P = sigmoid(diff_pred - margin)
+    P = P(i ranked before j) = sigmoid(pred_j - pred_i - margin), i.e. i needs the smaller prediction.
+    (Earlier versions used sigmoid(pred_i - pred_j - margin), which rewarded the reverse order.)
     """
     y_true, y_pred = _flatten(y_true, y_pred)
 
@@ -60,7 +61,7 @@ def _ranknet_pairwise(y_true: tf.Tensor, y_pred: tf.Tensor, margin: float, eps: 
     diff_pred = tf.expand_dims(y_pred, 1) - tf.expand_dims(y_pred, 0)
 
     S = tf.cast(diff_true < 0, tf.float32)
-    P = tf.nn.sigmoid(diff_pred - tf.cast(margin, tf.float32))
+    P = tf.nn.sigmoid(-diff_pred - tf.cast(margin, tf.float32))
 
     eps = tf.cast(eps, tf.float32)
     loss = -(S * tf.math.log(P + eps) + (1.0 - S) * tf.math.log(1.0 - P + eps))
@@ -78,19 +79,32 @@ def _kendall_smooth(y_true: tf.Tensor, y_pred: tf.Tensor) -> tf.Tensor:
 
 
 def _listnet(y_true: tf.Tensor, y_pred: tf.Tensor) -> tf.Tensor:
+    """ListNet top-one cross-entropy with lower label = better.
+
+    Fix: previously softmax(y_true) put most probability on the WORST MSAs (largest dseq).
+    Negating labels and predictions gives the top-one probability to the best (smallest) MSAs,
+    while predictions stay on the label scale (lower = better).
+    """
     y_true, y_pred = _flatten(y_true, y_pred)
-    true_prob = tf.nn.softmax(y_true, axis=-1)
-    pred_prob = tf.nn.softmax(y_pred, axis=-1)
+    true_prob = tf.nn.softmax(-y_true, axis=-1)
+    pred_prob = tf.nn.softmax(-y_pred, axis=-1)
     return -tf.reduce_sum(true_prob * tf.math.log(pred_prob + 1e-10))
 
 
 def _approx_ndcg(y_true: tf.Tensor, y_pred: tf.Tensor, eps: float) -> tf.Tensor:
+    """Differentiable NDCG with lower label = better and lower prediction = ranked higher.
+
+    Fix: previously gain = 2**y_true - 1 and the highest prediction was ranked first, so the
+    NDCG emphasis was on the WORST MSAs (largest dseq). Now relevance = max(y_true) - y_true
+    and the soft rank puts the lowest prediction first.
+    """
     y_true, y_pred = _flatten(y_true, y_pred)
     eps = tf.cast(eps, tf.float32)
 
     pred_diffs = tf.expand_dims(y_pred, 1) - tf.expand_dims(y_pred, 0)
-    soft_rank = tf.reduce_sum(tf.nn.sigmoid(-pred_diffs), axis=-1) + 1.0
+    soft_rank = tf.reduce_sum(tf.nn.sigmoid(pred_diffs), axis=-1) + 0.5  # ~1 for the lowest prediction
 
+    y_true = tf.reduce_max(y_true) - y_true   # relevance: best MSA (smallest label) = highest gain
     gains = tf.pow(2.0, y_true) - 1.0
     discounts = 1.0 / (tf.math.log(1.0 + soft_rank) / tf.math.log(2.0))
     dcg = tf.reduce_sum(gains * discounts)
