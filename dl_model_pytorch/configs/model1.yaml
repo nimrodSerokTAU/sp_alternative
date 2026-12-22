@@ -1,37 +1,82 @@
+# Paper: EMPIRICAL Model 1.
 # model1: globally standardised features, raw labels, shuffled batches, plain MSE.
-# Hyperparameters are a starting point; tune with scripts/tune.py.
+# Shared by all four paper models (fixed in the code): PReLU activations, linear output,
+# batch normalization, Adam, learning-rate scheduler + early stopping, at most 50 epochs.
+# Paths are relative to the directory you run from (the repository root in the README examples).
 
 data:
-  features_file: ""
+  features_file: ""                 # or pass --features-file
   true_score_name: dseq_from_true
   test_size: 0.2
-  random_state: 12345
+  random_state: 12345               # fixes the train/test split of MSA groups
   val_size: 0.2
-  empirical: false
+  val_random_state: 42
+  train_fraction: 1.0
+  aligners: null                    # e.g. [mafft] for an aligner-specific model
+  deduplicated: false
+  empirical: true                   # empirical data (BAliBASE): no taxa balancing
+  min_rows_per_code_after_dedup: 1
+  number_of_msas_threshold_simulated: 1
+  number_of_msas_threshold_empirical: 1
 
 features:
-  include: null
-  exclude: []
+  include: null                     # null = all numeric columns except ids/labels; or a list; or "small"
+  exclude: []                       # columns to leave out
+  remove_correlated: false
+  corr_threshold: 0.9
   scaler_features: standard
   scaler_labels: standard
+  label_rank_by: msa                # msa | msa_aligner (rank labels within each aligner of a group)
 
 model:
-  hidden_units: [128, 64, 16]
-  dropout: 0.2
+  hidden_units: [64, 64, 512, 128]
+  dropout: 0.1
+  norm: batch                       # batch | layer | none  (use layer with train.per_aligner: true)
 
 train:
   epochs: 50
-  batch_size: 32
-  learning_rate: 0.0001
-  l1: 1.0e-5
-  l2: 1.0e-5
+  batch_size: 64
+  learning_rate: 9.0e-5
+  l1: 2.77e-6
+  l2: 1.03e-5
   loss_fn: mse
   batch_generation: random
+  repeats: 1
+  mixed_portion: 0.0
+  per_aligner: false
+  only_intra_msa: true
+  early_stopping_patience: 5
+  lr_patience: 3
+  lr_factor: 0.5
+  min_lr: 1.0e-6
+  track_val_ranking: true
   seed: 42
+  device: cpu
 
 output:
   out_dir: dl_model_pytorch/out
   run_id: model1
+  verbose: true
+  save_model: true
+  save_predictions: true
+  save_plots: true
+  save_scaled_csv: false
+  save_features_csv: false
+  save_test_features: true
 
 shap:
   enabled: false
+  sample_n: 1500
+  background_n: 100
+  method: permutation               # or gradient (faster)
+  max_display: 40
+
+optuna:
+  n_trials: 50
+  n_jobs: 1
+  study_mode: minimize_val_loss
+  seed: 42
+  tune_architecture: true
+  tune_loss: true
+  epochs: null                      # epochs per trial (null = train.epochs)
+  evaluate_base: true               # also score this file's own parameters -> baseline.json

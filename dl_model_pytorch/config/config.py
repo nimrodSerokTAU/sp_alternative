@@ -25,6 +25,13 @@ class DataConfig:
     test_size: float = 0.2
     random_state: int = 42          # seed for the train/test split and taxa balancing
 
+    # Fixed group sets (paths are relative to the directory you run from). Each file is a CSV
+    # with a code1 column (e.g. a features file) or one code1 per line.
+    # groups_file: use only these MSA groups (applied before balancing / filtering).
+    # test_groups_file: these groups are the test set (test_size / random_state then ignored).
+    groups_file: Optional[str] = None
+    test_groups_file: Optional[str] = None
+
     # Validation MSAs are held out from the training MSAs (for early stopping / LR schedule).
     val_size: float = 0.2
     val_random_state: int = 42
