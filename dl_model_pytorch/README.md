@@ -3,9 +3,10 @@
 PyTorch rewrite of `dl_model` (TensorFlow). It covers the same workflow:
 training, prediction with a saved model, pick-best analysis, SHAP feature
 importance, Optuna tuning, subsampling and data-size saturation. The default
-configuration is **model2**:
+configuration is **model2**. The four models of the paper each have a config file
+(see [The paper's four models](#the-papers-four-models-one-config-file-each)):
 
-| | model2 (`configs/model2.yaml`) | model1 (`configs/model1.yaml`) |
+| | model2 (`configs/model2.yaml`, `model2_simulated.yaml`) | model1 (`configs/model1.yaml`, `model1_simulated.yaml`) |
 |---|---|---|
 | features | rank percentile **within each MSA group** (`code1`) | global z-score |
 | labels | rank percentile within each MSA group | raw |
@@ -195,6 +196,63 @@ Change a value in three ways:
 
 Each run writes its fully resolved config to `<out_dir>/<run_id>/config.yaml`.
 Passing that file to `--config` reproduces the run.
+
+### The paper's four models: one config file each
+
+| paper column | config file | layers (units) | dropout | regularization (L1, L2) | initial LR | batch | ranking weight, top-k |
+|---|---|---|---|---|---|---|---|
+| Simulated Model 1 | `configs/model1_simulated.yaml` | 256, 16, 128, 64 | 0.34 | L2: 6.77e-5 | 0.0001 | 128 | – |
+| Simulated Model 2 | `configs/model2_simulated.yaml` | 64, 128, 64, 512 | 0.24 | L2: 1.65e-5 | 0.0022 | 32 | 1.33, 8 |
+| Empirical Model 1 | `configs/model1.yaml` | 64, 64, 512, 128 | 0.10 | 2.77e-6, 1.03e-5 | 0.00009 | 64 | – |
+| Empirical Model 2 | `configs/model2.yaml` (the default) | 190, 180, 256 | 0.32 | 2.83e-5, 4.16e-7 | 0.0022 | 64 | 0.28, 8 |
+
+All four share what the code fixes: PReLU activations, a linear output, batch
+normalization, Adam, the learning-rate scheduler and early stopping (on the validation
+loss), at most 50 epochs. Model 1 files use standardized features, raw labels, shuffled
+batches and plain MSE; Model 2 files use within-group ranks, per-MSA batches and
+`custom_mse`. `tests/test_paper_configs.py` checks every value above.
+
+**Using one: name the file, set nothing else.** Every script takes `--config`; all values
+come from the file, and anything the file does not mention takes the `config/config.py`
+default (which equals the empirical Model 2 values):
+
+```bash
+F=path/to/features.csv
+# Simulated Model 1
+python -m dl_model_pytorch.scripts.train --config dl_model_pytorch/configs/model1_simulated.yaml --features-file $F
+# Simulated Model 2
+python -m dl_model_pytorch.scripts.train --config dl_model_pytorch/configs/model2_simulated.yaml --features-file $F
+# Empirical Model 1
+python -m dl_model_pytorch.scripts.train --config dl_model_pytorch/configs/model1.yaml --features-file $F
+# Empirical Model 2 (no --config needed: it is the default)
+python -m dl_model_pytorch.scripts.train --features-file $F
+```
+
+* The run folder defaults to the file's `run_id` (`model1_simulated`, ...); pass
+  `--run-id` to keep several runs.
+* Change one value for one run without editing the file:
+  `--config .../model2_simulated.yaml --set train.seed=7 --set data.aligners=[mafft]`.
+  `--set` wins over the file, and the file wins over the defaults.
+* The same `--config` works for `tune.py`, `data_size_saturation.py` and
+  `summarize_data.py`. Tuning starts from the file's values and also scores them as the
+  baseline. Scripts that work on a trained model (`predict.py`, `explain.py`,
+  `subsample_predict.py`) or on prediction files (`pick_best.py`) need no config.
+* For a new set of values, copy a file (e.g. `configs/my_model.yaml`), edit it, and
+  pass `--config` with that file. You can also reuse any finished run: its
+  `<out_dir>/<run_id>/config.yaml` holds every value it used.
+* Prediction needs no config: `model.pt` already stores the architecture, the
+  feature list and the scaling (`predict.py --model .../model.pt`).
+
+From Python:
+
+```python
+from dl_model_pytorch.config.config import ExperimentConfig
+from dl_model_pytorch.pipeline.experiment import Experiment
+
+cfg = ExperimentConfig.from_yaml("dl_model_pytorch/configs/model2_simulated.yaml")
+cfg = cfg.replace(data={"features_file": "path/to/features.csv"}, output={"run_id": "sim_m2"})
+result = Experiment(cfg).run()
+```
 
 ### Default model2 parameters, and where they come from
 
@@ -565,7 +623,7 @@ parallel trials only compete for them.
 
 ```
 config/        config.py (dataclasses <-> YAML), constants.py (column names, presets)
-configs/       model2.yaml, model1.yaml
+configs/       model2.yaml, model1.yaml (empirical), model2_simulated.yaml, model1_simulated.yaml
 data/          io, preprocess (aligner tags, dedup, taxa balancing),
                features (column selection), scaling (rank / zscore / standard),
                dataset (group-wise train/val/test splits), embeddings (ProtT5, optional)

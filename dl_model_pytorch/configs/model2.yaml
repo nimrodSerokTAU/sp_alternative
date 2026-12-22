@@ -1,3 +1,4 @@
+# Paper: EMPIRICAL Model 2 (the default; config.py defaults are the same values).
 # model2: per-MSA rank-scaled features and labels, per-MSA batches, MSE + top-k loss.
 # Paths are relative to the directory you run from (the repository root in the README examples).
 
